@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Retakes the README screenshots (images/*.png) from the demo page, with headless Chrome.
+# Usage: script/screenshots            (set CHROME to the browser binary if it is not found)
+#
+# Each line below is: file name, window height, demo query. The window is 448 px wide (a 400 px
+# card plus the page margin) at 2x scale. When a card's height changes, adjust the height here so
+# the image ends just below the card.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SCENES="
+card          546  only=default
+card-multi    806  only=default&multi
+card-faults   590  only=default&faults
+card-compact  578  only=compact&dark&multi
+"
+
+CHROME="${CHROME:-}"
+for candidate in \
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  "$(command -v google-chrome || true)" "$(command -v chromium || true)"; do
+  [ -z "$CHROME" ] && [ -x "$candidate" ] && CHROME="$candidate"
+done
+[ -n "$CHROME" ] || { echo "Chrome not found; set CHROME" >&2; exit 1; }
+
+PORT=5179
+npx vite --port "$PORT" --strictPort >/dev/null 2>&1 &
+SERVER=$!
+trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+for _ in $(seq 50); do
+  kill -0 "$SERVER" 2>/dev/null || { echo "The demo server did not start (is port $PORT in use?)" >&2; exit 1; }
+  curl -sf "http://localhost:$PORT/demo/index.html" >/dev/null && break
+  sleep 0.2
+done
+
+echo "$SCENES" | while read -r name height query; do
+  [ -n "$name" ] || continue
+  "$CHROME" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=2 \
+    --window-size="448,$height" --virtual-time-budget=3000 \
+    --screenshot="images/$name.png" \
+    "http://localhost:$PORT/demo/index.html?shot&$query" >/dev/null 2>&1
+  echo "images/$name.png"
+done

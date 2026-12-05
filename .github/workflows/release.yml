@@ -1,0 +1,30 @@
+# Pushing a version tag (v1.2.3) builds the card and publishes a GitHub release with
+# danfoss-icon-card.js attached, which is where the Home Assistant Marketplace downloads it from.
+# The release is created with the file already on it, so it is never visible without one.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check that the tag matches package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" dist/danfoss-icon-card.js --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

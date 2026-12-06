@@ -355,6 +355,100 @@ export const cardStyles = css`
     color: var(--di-muted);
   }
 
+  /* A room's last 24 hours. The bar is thin; the button around it is the larger target. */
+  .history {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 6px 0 4px;
+    margin: -4px 0;
+    border-radius: 4px;
+  }
+  .room.compact .history {
+    flex-basis: 100%;
+  }
+  .track {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    transition: box-shadow 0.2s;
+  }
+  .history:hover .track {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-text-color, #212121) 14%, transparent);
+  }
+  .segment {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 1px;
+    background: color-mix(in srgb, var(--primary-text-color, #212121) 12%, transparent);
+  }
+  .segment.heating {
+    background: var(--di-heat);
+  }
+  .segment.cooling {
+    background: var(--di-cool);
+  }
+  .graph {
+    display: block;
+    width: 100%;
+    height: 40px;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .graph .known {
+    fill: var(--di-fill);
+  }
+  .graph .band.heating {
+    fill: color-mix(in srgb, var(--di-heat) 40%, transparent);
+  }
+  .graph .band.cooling {
+    fill: color-mix(in srgb, var(--di-cool) 40%, transparent);
+  }
+  .graph .line {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .graph .current {
+    stroke: var(--primary-text-color, #212121);
+    stroke-width: 1.5;
+  }
+  .graph .target {
+    stroke: var(--di-muted);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+  .caption {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--di-muted);
+  }
+  /* The clock under a strip. */
+  .hours {
+    position: relative;
+    height: 10px;
+    margin-top: -1px;
+  }
+  .hour {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    font-size: 9px;
+    line-height: 10px;
+    color: var(--di-muted);
+    white-space: nowrap;
+  }
+  .history.open .hours {
+    margin-bottom: 2px;
+  }
+
   .empty {
     padding: 16px 8px;
     color: var(--di-muted);

@@ -35,12 +35,23 @@ export interface HomeAssistant {
   entities: Record<string, EntityRegistryEntry>;
   devices: Record<string, DeviceRegistryEntry>;
   language?: string;
-  locale?: { language: string; number_format?: string };
+  locale?: {
+    language: string;
+    number_format?: string;
+    /** "12", "24", "language" or "system". */
+    time_format?: string;
+    /** "local" (the browser's) or "server" (`config.time_zone`). */
+    time_zone?: string;
+  };
+  config?: { time_zone?: string };
+  /** False while the connection to Home Assistant is down. */
+  connected?: boolean;
   callService(
     domain: string,
     service: string,
     data?: Record<string, unknown>,
   ): Promise<unknown>;
+  callWS<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
   formatEntityName(stateObj: HassEntity, name?: EntityNameItem[] | string): string;
 }
 
@@ -62,6 +73,8 @@ export interface CardConfig {
   show_floor?: boolean;
   /** The controller's outputs, each lit while its room calls for heat. */
   show_outputs?: boolean;
+  /** Each room's heating and cooling over the last 24 hours. Needs the recorder. */
+  show_history?: boolean;
   /** Battery percentage at or below which a room shows a low-battery badge. */
   low_battery?: number;
 }

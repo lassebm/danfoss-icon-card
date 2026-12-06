@@ -6,6 +6,22 @@ import {
   sameIntegrationAsNode,
   systemEntityIds,
 } from "./discovery";
+import {
+  GRAPH,
+  activeShare,
+  activityIn,
+  bandsPath,
+  extend,
+  historyFrom,
+  hourMarks,
+  linePath,
+  rangeOf,
+  sample,
+  segmentsIn,
+  trim,
+  type HistoryState,
+  type RoomHistory,
+} from "./history";
 import { languageOf, localize, localizeIn, numberLocale, type LocalizeKey } from "./localize";
 import { buildStrip, parseOutputs } from "./outputs";
 import { cardStyles } from "./styles";
@@ -20,6 +36,7 @@ const DEFAULTS = {
   show_presets: true,
   show_floor: true,
   show_outputs: false,
+  show_history: false,
   low_battery: 20,
 };
 
@@ -35,6 +52,15 @@ const MODE_ICONS: Record<string, string> = {
 const SETPOINT_DEBOUNCE_MS = 700;
 // How long a sent setpoint stays on screen while waiting for the controller to confirm it.
 const SETPOINT_CONFIRM_MS = 6000;
+// The time a room's history strip covers, and how often it is redrawn to move along.
+const HISTORY_MS = 24 * 60 * 60 * 1000;
+const HISTORY_REDRAW_MS = 5 * 60 * 1000;
+// Home Assistant drops its connection in a tab hidden this long, and the card then misses what
+// the rooms did: on coming back, the history is fetched again.
+const HISTORY_HIDDEN_MS = 4 * 60 * 1000;
+// A failed fetch is tried again at the next redraws, this many times: Home Assistant may still
+// be starting. One without the history integration never answers.
+const HISTORY_RETRIES = 3;
 
 interface PendingSetpoint {
   value: number;
@@ -56,6 +82,8 @@ function activityOf(climate?: HassEntity): "unavailable" | "heating" | "cooling"
   return climate!.state === "off" ? "off" : "idle";
 }
 
+const percentOf = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
+
 const isUnavailable = (state?: HassEntity) =>
   !state || state.state === "unavailable" || state.state === "unknown";
 
@@ -73,6 +101,20 @@ export class DanfossIconCard extends LitElement {
   private _system?: System;
   private _systemKey?: [unknown, unknown, unknown];
   private _pending = new Map<string, PendingSetpoint>();
+  // Each room's last 24 hours: fetched, then extended from the live state. It is fetched again
+  // whenever the card may have missed something: see `_refetchHistory`.
+  private _history?: Map<string, RoomHistory>;
+  /** The rooms the history was last asked for; undefined to ask again. */
+  private _historyKey?: string;
+  /** Told apart from an earlier fetch for the same rooms that is still under way. */
+  private _historyFetch = 0;
+  /** How many fetches in a row have failed; undefined when the last one did not. */
+  private _historyFailures?: number;
+  private _hours?: { key: string; template: TemplateResult };
+  private _historyTimer?: ReturnType<typeof setInterval>;
+  private _hiddenAt?: number;
+  // The rooms whose strip is opened up into a graph.
+  private _open = new Set<string>();
 
   // The visual editor, as a form Home Assistant renders from this schema.
   static getConfigForm() {
@@ -89,6 +131,7 @@ export class DanfossIconCard extends LitElement {
             "show_presets",
             "show_floor",
             "show_outputs",
+            "show_history",
           ].map((name) => ({
             name,
             default: DEFAULTS[name as keyof typeof DEFAULTS],
@@ -132,7 +175,8 @@ export class DanfossIconCard extends LitElement {
 
   getCardSize() {
     const rooms = this._system?.rooms.length ?? 4;
-    return 1 + rooms * (this._config?.show_presets ? 2 : 1);
+    const history = this._config?.show_history ? Math.ceil(rooms / 3) : 0;
+    return 1 + rooms * (this._config?.show_presets ? 2 : 1) + history;
   }
 
   getGridOptions() {
@@ -145,7 +189,32 @@ export class DanfossIconCard extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     window.addEventListener("pagehide", this._onPageHide);
+    document.addEventListener("visibilitychange", this._onVisibility);
+    this._historyTimer = setInterval(this._onHistoryTick, HISTORY_REDRAW_MS);
+    // Back on the page (Home Assistant keeps a view's cards): the history is fetched again.
+    this.requestUpdate();
   }
+
+  private _refetchHistory() {
+    this._historyKey = undefined;
+    this.requestUpdate();
+  }
+
+  // Moves the strips along, forgets what has left them, and retries a fetch that failed.
+  private _onHistoryTick = () => {
+    for (const history of this._history?.values() ?? []) trim(history, Date.now() - HISTORY_MS);
+    if (this._historyFailures && this._historyFailures <= HISTORY_RETRIES) this._refetchHistory();
+    else if (this._history) this.requestUpdate();
+  };
+
+  private _onVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      this._hiddenAt = Date.now();
+    } else if (this._hiddenAt !== undefined) {
+      if (Date.now() - this._hiddenAt > HISTORY_HIDDEN_MS) this._refetchHistory();
+      this._hiddenAt = undefined;
+    }
+  };
 
   disconnectedCallback() {
     super.disconnectedCallback();
@@ -153,6 +222,12 @@ export class DanfossIconCard extends LitElement {
     this._flush();
     for (const pending of this._pending.values()) clearTimeout(pending.timer);
     this._pending.clear();
+    // The history is not kept up while the card is away.
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    clearInterval(this._historyTimer);
+    this._history = undefined;
+    this._historyKey = undefined;
+    this._hiddenAt = undefined;
     this.requestUpdate();
   }
 
@@ -176,6 +251,7 @@ export class DanfossIconCard extends LitElement {
       old.entities !== this.hass.entities ||
       old.devices !== this.hass.devices ||
       old.locale !== this.hass.locale ||
+      old.connected !== this.hass.connected ||
       languageOf(old) !== languageOf(this.hass)
     ) {
       return true;
@@ -185,8 +261,14 @@ export class DanfossIconCard extends LitElement {
     );
   }
 
-  protected willUpdate() {
+  protected willUpdate(changed: PropertyValues) {
     if (this.hass) formLanguage = languageOf(this.hass);
+    // The connection is back: what the rooms did meanwhile is only in the recorder.
+    const old = changed.get("hass") as HomeAssistant | undefined;
+    if (old?.connected === false && this.hass?.connected !== false) {
+      this._historyKey = undefined;
+      this._historyFailures = undefined;
+    }
     // Drop a sent setpoint once the room reports a new target: the value sent, or whatever the
     // controller made of it (it clamps to the room's limits).
     for (const [entityId, pending] of this._pending) {
@@ -196,6 +278,52 @@ export class DanfossIconCard extends LitElement {
         this._pending.delete(entityId);
       }
     }
+    for (const [entityId, history] of this._history ?? []) {
+      const state = this.hass?.states[entityId];
+      extend(history.changes, Date.now(), activityIn(state?.state, state?.attributes));
+      sample(history.samples, Date.now(), state?.state, state?.attributes);
+    }
+  }
+
+  protected updated() {
+    if (!this.hass || !this._config?.show_history || !this.isConnected) return;
+    // Only rooms that exist: Home Assistant refuses the whole request over one unknown id.
+    const rooms = this._getSystem().rooms.map((room) => room.climate);
+    const ids = [...new Set(rooms)].filter((id) => this.hass!.states[id]);
+    const key = ids.join();
+    if (key === this._historyKey) return;
+    // What is on screen stays there until the answer replaces it.
+    this._historyKey = key;
+    this._historyFetch++;
+    if (ids.length) this._fetchHistory(ids, this._historyFetch);
+    else this._history = undefined;
+  }
+
+  // The heating / cooling action is an attribute of the climate entity, so the history is
+  // fetched with attributes. Without a recorder, or for a room it does not record, no strip.
+  private async _fetchHistory(ids: string[], fetch: number) {
+    let result: Record<string, HistoryState[]>;
+    try {
+      result = await this.hass!.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(Date.now() - HISTORY_MS).toISOString(),
+        entity_ids: ids,
+        include_start_time_state: true,
+        significant_changes_only: false,
+        no_attributes: false,
+      });
+    } catch {
+      if (fetch === this._historyFetch) this._historyFailures = (this._historyFailures ?? 0) + 1;
+      return;
+    }
+    if (fetch !== this._historyFetch) return;
+    this._historyFailures = undefined;
+    this._history = new Map();
+    for (const id of ids) {
+      const history = historyFrom(result?.[id] ?? [], Date.now());
+      if (history.changes.length) this._history.set(id, history);
+    }
+    this.requestUpdate();
   }
 
   private _t(key: LocalizeKey) {
@@ -468,6 +596,114 @@ export class DanfossIconCard extends LitElement {
     </div>`;
   }
 
+  // A room's last 24 hours: a band wherever it called for heat (or cooling), over a clock. All
+  // rooms' strips cover the same hours. A press opens the strip up into a graph.
+  private _renderHistory(room: Room) {
+    const history = this._config!.show_history ? this._history?.get(room.climate) : undefined;
+    if (!history) return nothing;
+    const now = Date.now();
+    const from = now - HISTORY_MS;
+    const segments = segmentsIn(history.changes, from, now);
+    const share = activeShare(segments);
+    if (share === undefined) return nothing;
+
+    // The summary names what the room did most, with the share of the time it did that.
+    const cooling = activeShare(segments, "cooling")!;
+    const heating = activeShare(segments, "heating")!;
+    const percent = Math.max(cooling, heating).toLocaleString(numberLocale(this.hass), {
+      style: "percent",
+      maximumFractionDigits: 0,
+    });
+    const summary = this._t(cooling > heating ? "cooling_share" : "heating_share").replace(
+      "{share}",
+      percent,
+    );
+    const open = this._open.has(room.climate);
+    const toggle = () => {
+      if (!this._open.delete(room.climate)) this._open.add(room.climate);
+      this.requestUpdate();
+    };
+    if (!open) {
+      return html`<button
+        class="history"
+        title=${summary}
+        aria-label=${summary}
+        aria-expanded="false"
+        @click=${toggle}
+      >
+        <span class="track">
+          ${segments.map(
+            ({ start, end, activity }) =>
+              html`<span
+                class="segment ${activity}"
+                style=${`left:${percentOf(start)};width:${percentOf(end - start)}`}
+              ></span>`,
+          )}
+        </span>
+        ${this._renderHours(now)}
+      </button>`;
+    }
+
+    // The graph: the room's temperature (and, dashed, its setpoint) over the bands. Each room
+    // has its own temperature scale: the shape is what there is room for, not the level. The
+    // line under it gives the numbers.
+    const scale = rangeOf(history.samples, from, now);
+    const line = (key: "current" | "target") =>
+      scale ? linePath(history.samples, key, from, now, scale, key === "target") : "";
+    const measured = rangeOf(history.samples, from, now, 0, ["current"]);
+    const range = measured ? `${this._temp(measured[0])} – ${this._temp(measured[1])}` : "";
+    return html`<button
+      class="history open"
+      aria-label=${summary}
+      aria-expanded="true"
+      @click=${toggle}
+    >
+      <svg class="graph" viewBox="0 0 ${GRAPH.width} ${GRAPH.height}" preserveAspectRatio="none">
+        <path class="known" d=${bandsPath(segments, "idle", "heating", "cooling")}></path>
+        <path class="band heating" d=${bandsPath(segments, "heating")}></path>
+        <path class="band cooling" d=${bandsPath(segments, "cooling")}></path>
+        <path class="line target" d=${line("target")}></path>
+        <path class="line current" d=${line("current")}></path>
+      </svg>
+      ${this._renderHours(now)}
+      <span class="caption"><span>${summary}</span><span>${range}</span></span>
+    </button>`;
+  }
+
+  // The clock under a strip: a label at every sixth hour. Every room has its own, so that a
+  // strip can be read without the others in view. It follows the user's time settings: the 12 or
+  // 24 hour clock, and the server's time zone where they have chosen that.
+  private _renderHours(now: number) {
+    const locale = this.hass!.locale;
+    const hourCycle =
+      locale?.time_format === "12" ? "h12" : locale?.time_format === "24" ? "h23" : undefined;
+    const language = locale?.time_format === "system" ? undefined : languageOf(this.hass);
+    const zone = locale?.time_zone === "server" ? this.hass!.config?.time_zone : undefined;
+    // The same for every room, and for every render within the minute.
+    const key = [Math.floor(now / 60000), language, hourCycle, zone].join();
+    if (this._hours?.key === key) return this._hours.template;
+
+    const hours: TemplateResult[] = [];
+    for (const { time, at } of hourMarks(now - HISTORY_MS, now, zone)) {
+      // A label at the very edge would stick out of the card.
+      if (at < 0.04 || at > 0.96) continue;
+      let text: string;
+      try {
+        text = new Date(time).toLocaleTimeString(language, {
+          hour: "numeric",
+          hourCycle,
+          timeZone: zone,
+        });
+      } catch {
+        text = new Date(time).toLocaleTimeString(language, { hour: "numeric", hourCycle });
+      }
+      hours.push(html`<span class="hour" style=${`left:${percentOf(at)}`}>${text}</span>`);
+    }
+    const template = html`<span class="hours" aria-hidden="true">${hours}</span>`;
+    this._hours = { key, template };
+    return template;
+  }
+
   private _renderRoom(room: Room, system: System) {
     const config = this._config!;
     const states = this.hass!.states;
@@ -607,6 +843,7 @@ export class DanfossIconCard extends LitElement {
         <span class="current">${this._temp(attrs.current_temperature) ?? "–"}</span>
       </button>
       <div class="controls">${chips}${stepper}</div>
+      ${this._renderHistory(room)}
     </div>`;
   }
 

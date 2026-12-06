@@ -18,9 +18,10 @@ to the controller, only to Home Assistant.
     (`getConfigForm`), card registration.
   - `discovery.ts` — finds the system's entities in the device and entity registries. Pure.
   - `outputs.ts` — the model behind the controller's row of outputs. Pure.
+  - `history.ts` — the model behind a room's 24-hour history strip. Pure.
   - `localize.ts` — the card's own strings (English, Danish).
   - `styles.ts`, `types.ts` — CSS, and the slice of Home Assistant's frontend API the card uses.
-- `test/` — vitest: `discovery` and `outputs` against plain objects, `card` against the real element
+- `test/` — vitest: `discovery`, `outputs` and `history` against plain objects, `card` against the real element
   in happy-dom.
 - `demo/` — a stand-in for Home Assistant (stub `ha-card` / `ha-icon`, mock state and services) for
   `npm run dev`. Not shipped.
@@ -40,7 +41,7 @@ to the controller, only to Home Assistant.
     card type `danfoss-icon-card-dev`, to load in a Home Assistant that already has the release
     installed. Never release this file.
   - `npm run dev` — the demo page with hot reload. Query parameters pick the scene: `?faults`,
-    `?multi` (a secondary controller), `?offline`, `?dark`, `?lang=da`, `?w=300` (card width) and
+    `?multi` (a secondary controller), `?offline`, `?dark`, `?history` (the 24-hour strips, from made-up history; `?history=open` with two rooms' graphs opened), `?lang=da`, `?w=300` (card width) and
     `?only=default` / `?only=compact` (one layout). `?shot` hides the help line, for screenshots.
     Service calls are logged to the browser console.
 - Run all of typecheck, test and build before committing. CI runs the same, plus the Marketplace
@@ -63,6 +64,12 @@ to the controller, only to Home Assistant.
 - **Update gating.** Home Assistant replaces `hass` on every state change anywhere. `shouldUpdate`
   re-renders only when an entity in the `System`, a registry, or the language changed. An entity the
   card reads must therefore be listed in `systemEntityIds()`, or its changes will not show.
+- **The history strips are fetched, then kept up.** With `show_history`, one
+  `history/history_during_period` call (with attributes: the heating / cooling action is one)
+  covers all rooms. After that the card extends what it has from the live state, and fetches again
+  only when it may have missed something: put back on the page, the connection restored, the tab
+  hidden for minutes. Entries older than the 24 hours are dropped. No recorder, or a room it does
+  not record, means no strip.
 - **Setpoint writes are debounced.** Taps accumulate in `_pending` and go out as one
   `climate.set_temperature` call; the pending value stays on screen until the room reports a new
   target, the call fails, or a timeout passes. Presets, power and All Rooms Mode are sent at once,

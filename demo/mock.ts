@@ -4,6 +4,7 @@
 
 import * as mdi from "@mdi/js";
 import "../src/danfoss-icon-card";
+import type { HistoryState } from "../src/history";
 import type { CardConfig, HassEntity, HomeAssistant } from "../src/types";
 
 class HaCard extends HTMLElement {
@@ -116,10 +117,66 @@ add("node", "binary_sensor.danfoss_icon_problem", faults ? "on" : "off");
 add("node", "sensor.danfoss_icon_fault", faults ? "Radio module missing" : "OK");
 
 // The page shows the default and the compact layout; ?only=default or ?only=compact shows one.
+// ?history shows each room's last 24 hours; ?history=open with these rooms' graphs opened.
+const OPENED = ["Bathroom", "Kitchen"];
+const history: Partial<CardConfig> = { show_history: params.has("history") };
 const layouts: Record<string, Partial<CardConfig>> = {
-  default: { show_outputs: true },
-  compact: { title: "Compact", show_presets: false, show_outputs: true },
+  default: { show_outputs: true, ...history },
+  compact: { title: "Compact", show_presets: false, show_outputs: true, ...history },
 };
+
+// A made-up last 24 hours per room: the stretches it heated, in hours before now, each ending in
+// what the room is doing now, and where its setpoint was changed. The office was unreachable for
+// a while; the entrance was turned off.
+const HEATED: Record<string, [number, number][]> = {
+  kitchen: [[23.4, 22.1], [19.8, 18.1], [15, 13.6], [10.5, 9.4], [7.2, 5.1], [3.4, 2.3], [0.8, 0]],
+  bedroom: [[22, 21.2], [14.5, 13.9], [6.3, 5.6]],
+  entrance: [[23, 21.5], [18.4, 17.2]],
+  bathroom: [[24, 20.5], [19.6, 16.2], [15, 11.8], [10.9, 7], [6.2, 2.9], [2.1, 0]],
+  attic: [[21, 19], [16.5, 15.4], [12, 10.2], [6.8, 5.5], [1.5, 0]],
+  office: [[20, 19.2], [9, 8.1], [3.1, 2.6]],
+};
+const UNREACHABLE: Record<string, [number, number]> = { office: [15.5, 12] };
+const EARLIER_TARGET: Record<string, [number, number]> = { bedroom: [20, 11], kitchen: [20, 7.3] };
+const TURNED_OFF: Record<string, number> = { entrance: 16 };
+
+function fakeHistory(entityId: string): HistoryState[] {
+  const id = entityId.replace("climate.", "");
+  const now = Date.now() / 1000;
+  const attrs = states[entityId].attributes;
+  const STEP = 1 / 6; // a record every ten minutes
+  // The room's temperature, simulated forwards: the floor is slow to warm up and to cool down.
+  const rows: { ago: number; heating: boolean; temperature: number }[] = [];
+  let warmth = 0.3;
+  let temperature = 0;
+  for (let ago = 24; ago > -STEP / 2; ago -= STEP) {
+    const heating = (HEATED[id] ?? []).some(([from, to]) => ago <= from && ago > to - STEP / 2);
+    warmth += ((heating ? 1 : 0) - warmth) * 0.12;
+    // It loses more heat the warmer it is, so it settles instead of drifting.
+    temperature += (warmth * 0.75 - 0.24 - temperature * 0.25) * STEP;
+    temperature += Math.sin(ago * 2.3 + id.length) * 0.012;
+    rows.push({ ago, heating, temperature });
+  }
+  // Shifted to end at the temperature the room has now.
+  const shift = attrs.current_temperature - temperature;
+  const [earlierTarget, earlierUntil] = EARLIER_TARGET[id] ?? [];
+  return rows.map(({ ago, heating, temperature }) => {
+    const lu = now - Math.max(ago, 0) * 3600;
+    const gap = UNREACHABLE[id];
+    if (gap && ago <= gap[0] && ago > gap[1]) return { s: "unavailable", a: {}, lu };
+    const off = ago <= (TURNED_OFF[id] ?? -1);
+    return {
+      s: off ? "off" : "heat",
+      a: {
+        hvac_action: heating ? "heating" : "idle",
+        current_temperature: Math.round((temperature + shift) * 10) / 10,
+        temperature: off ? 5 : ago > earlierUntil ? earlierTarget : (attrs.temperature as number),
+      },
+      lu,
+    };
+  });
+}
+
 const cards = Object.entries(layouts)
   .filter(([name]) => !params.has("only") || params.get("only") === name)
   .map(([, config]) => {
@@ -151,6 +208,11 @@ function publish() {
     devices,
     formatEntityName: (stateObj) => stateObj.attributes.friendly_name ?? stateObj.entity_id,
     locale: { language: params.get("lang") ?? "en" },
+    async callWS<T>(message: { type: string; [key: string]: unknown }) {
+      console.log(message.type, message);
+      const ids = message.entity_ids as string[];
+      return Object.fromEntries(ids.map((id) => [id, fakeHistory(id)])) as T;
+    },
     async callService(domain, service, data = {}) {
       console.log(`${domain}.${service}`, data);
       const id = data.entity_id as string;
@@ -186,6 +248,16 @@ if (params.has("shot")) document.querySelector("p")?.remove();
 // ?w=300 sets the cards' width, to check narrow layouts.
 if (params.has("w")) {
   for (const card of cards) card.parentElement!.style.width = `${params.get("w")}px`;
+}
+if (params.get("history") === "open") {
+  setTimeout(() => {
+    for (const card of cards) {
+      for (const room of card.shadowRoot!.querySelectorAll(".room")) {
+        const name = room.querySelector(".name-text")?.textContent ?? "";
+        if (OPENED.includes(name)) room.querySelector<HTMLElement>("button.history")?.click();
+      }
+    }
+  }, 300);
 }
 document.addEventListener("hass-more-info", (ev) =>
   console.log("more-info", (ev as CustomEvent).detail.entityId),

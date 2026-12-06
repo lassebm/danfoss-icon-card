@@ -38,6 +38,7 @@ function makeHass(overrides: Record<string, Partial<HassEntity>> = {}): HomeAssi
     },
     locale: { language: "en" },
     callService: vi.fn(async () => undefined),
+    callWS: vi.fn(async () => ({})) as HomeAssistant["callWS"],
     formatEntityName: vi.fn((stateObj: HassEntity) => stateObj.entity_id),
   };
 }
@@ -384,6 +385,235 @@ describe("danfoss-icon-card", () => {
     ]);
   });
 
+  it("draws a room's last 24 hours from the history, and keeps it up from the live state", async () => {
+    const hass = makeHass({ "climate.kitchen": { attributes: { hvac_action: "idle" } } });
+    const now = Date.now() / 1000;
+    const record = (hoursAgo: number, hvac_action: string) => ({
+      s: "heat",
+      a: { hvac_action },
+      lu: now - hoursAgo * 3600,
+    });
+    hass.callWS = vi.fn(async () => ({
+      "climate.kitchen": [record(30, "idle"), record(18, "heating"), record(12, "idle")],
+    })) as HomeAssistant["callWS"];
+    const card = await mount(hass, { show_history: true });
+    expect(hass.callWS).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "history/history_during_period",
+        entity_ids: ["climate.kitchen"],
+        no_attributes: false,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    const kinds = () =>
+      [...card.shadowRoot!.querySelectorAll(".room .segment")].map((s) => s.classList[1]);
+    expect(kinds()).toEqual(["idle", "heating", "idle"]);
+    expect($(card, ".room .segment.heating")!.getAttribute("style")).toBe(
+      "left:25.00%;width:25.00%",
+    );
+    expect($(card, "button.history")!.title).toBe("Heating 25% of the last 24 hours");
+    expect($(card, "button.history .hours")).not.toBeNull();
+
+    // The room starts heating: the strip follows without another fetch, at its next redraw.
+    const next = makeHass();
+    card.hass = { ...next, entities: hass.entities, devices: hass.devices };
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await card.updateComplete;
+    expect(kinds()).toEqual(["idle", "heating", "idle", "heating"]);
+    expect(hass.callWS).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a room's history up into a temperature graph, and closes it again", async () => {
+    const hass = makeHass();
+    const now = Date.now() / 1000;
+    hass.callWS = vi.fn(async () => ({
+      "climate.kitchen": [
+        { s: "heat", a: { hvac_action: "idle", current_temperature: 20 }, lu: now - 12 * 3600 },
+      ],
+    })) as HomeAssistant["callWS"];
+    const card = await mount(hass, { show_history: true });
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    expect($(card, ".graph")).toBeNull();
+    $(card, "button.history")!.click();
+    await card.updateComplete;
+    expect($(card, "button.history")!.getAttribute("aria-expanded")).toBe("true");
+    expect($(card, ".room .track")).toBeNull();
+    expect($(card, ".graph .known")!.getAttribute("d")).toBe("M500,0H1000V100H500Z");
+    // From 20 degrees then to the 21.4 the room has now, on a scale of two degrees around
+    // those and its 21.5 setpoint.
+    expect($(card, ".graph .current")!.getAttribute("d")).toBe("M500,81.5L1000,22.7H1000");
+    expect(text(card, ".caption span")).toBe("Heating 0% of the last 24 hours");
+    expect(text(card, ".caption span + span")).toBe("20.0° – 21.4°");
+    $(card, "button.history")!.click();
+    await card.updateComplete;
+    expect($(card, ".graph")).toBeNull();
+    expect($(card, ".room .track")).not.toBeNull();
+  });
+
+  const idleDay = () =>
+    vi.fn(async () => ({
+      "climate.kitchen": [
+        { s: "heat", a: { hvac_action: "idle" }, lu: Date.now() / 1000 - 30 * 3600 },
+      ],
+    })) as HomeAssistant["callWS"];
+  const settle = async (card: DanfossIconCard) => {
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+  };
+
+  it("fetches the history again when it may have missed something", async () => {
+    const hass = makeHass();
+    hass.callWS = idleDay();
+    const card = await mount(hass, { show_history: true });
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(1);
+
+    // The connection to Home Assistant was down for a while.
+    card.hass = { ...hass, connected: false };
+    await card.updateComplete;
+    card.hass = { ...hass, connected: true };
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(2);
+
+    // The card was taken off the page and put back, with nothing changed meanwhile.
+    card.remove();
+    await card.updateComplete;
+    expect($(card, "button.history")).toBeNull();
+    document.body.append(card);
+    await card.updateComplete;
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(3);
+    expect($(card, "button.history")).not.toBeNull();
+
+    // The tab was hidden long enough for Home Assistant to drop its connection.
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(60 * 1000);
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(3);
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(4 * 60 * 1000 + 1);
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(4);
+    visibility.mockRestore();
+  });
+
+  it("asks for the history of rooms that exist only, and tells an unknown share apart", async () => {
+    const hass = makeHass({ "climate.kitchen": { attributes: { hvac_action: "heating" } } });
+    // Only the last 12 hours are on record, all of them heating.
+    hass.callWS = vi.fn(async () => ({
+      "climate.kitchen": [
+        { s: "heat", a: { hvac_action: "heating" }, lu: Date.now() / 1000 - 12 * 3600 },
+      ],
+    })) as HomeAssistant["callWS"];
+    const card = await mount(hass, {
+      show_history: true,
+      entities: ["climate.kitchen", "climate.Living Room"],
+    });
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledWith(
+      expect.objectContaining({ entity_ids: ["climate.kitchen"] }),
+    );
+    expect($(card, "button.history")!.title).toBe("Heating 50% of the last 24 hours");
+  });
+
+  it("gives up on a history that never answers", async () => {
+    const hass = makeHass();
+    hass.callWS = vi.fn(async () => {
+      throw new Error("unknown command");
+    }) as HomeAssistant["callWS"];
+    const card = await mount(hass, { show_history: true });
+    await settle(card);
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(4);
+  });
+
+  it("tries a failed history fetch again later", async () => {
+    const hass = makeHass();
+    const working = idleDay();
+    let starting = true;
+    hass.callWS = vi.fn(async (message) => {
+      if (starting) throw new Error("not ready");
+      return working(message);
+    }) as HomeAssistant["callWS"];
+    const card = await mount(hass, { show_history: true });
+    await settle(card);
+    expect($(card, "button.history")).toBeNull();
+    starting = false;
+    // Not on every update of the card, but at the next redraw.
+    card.requestUpdate();
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await settle(card);
+    expect(hass.callWS).toHaveBeenCalledTimes(2);
+    expect($(card, "button.history")).not.toBeNull();
+  });
+
+  it("names what the room did most, and uses the user's clock on the axis", async () => {
+    const hass = makeHass({ "climate.kitchen": { attributes: { hvac_action: "idle" } } });
+    hass.locale = { language: "en", time_format: "24" };
+    const now = Date.now() / 1000;
+    const at = (hoursAgo: number, hvac_action: string) => ({
+      s: "heat",
+      a: { hvac_action },
+      lu: now - hoursAgo * 3600,
+    });
+    hass.callWS = vi.fn(async () => ({
+      "climate.kitchen": [at(30, "idle"), at(12, "cooling"), at(6, "heating"), at(3, "idle")],
+    })) as HomeAssistant["callWS"];
+    const card = await mount(hass, { show_history: true });
+    await settle(card);
+    expect($(card, "button.history")!.title).toBe("Cooling 25% of the last 24 hours");
+    const hours = [...card.shadowRoot!.querySelectorAll(".hour")].map((h) => h.textContent);
+    expect(hours.length).toBeGreaterThan(2);
+    expect(hours.join()).not.toMatch(/AM|PM/);
+
+    // In the server's time zone, for a user who has chosen that: other hours, or other places.
+    const places = () =>
+      [...card.shadowRoot!.querySelectorAll<HTMLElement>(".hour")].map((h) => h.style.left);
+    const local = places();
+    vi.advanceTimersByTime(60 * 1000);
+    card.hass = {
+      ...hass,
+      locale: { language: "en", time_format: "24", time_zone: "server" },
+      config: { time_zone: "Asia/Kathmandu" },
+    };
+    await card.updateComplete;
+    expect(places()).not.toEqual(local);
+
+    // The clock stays with the graph when the strip is opened.
+    $(card, "button.history")!.click();
+    await card.updateComplete;
+    expect($(card, ".graph + .hours")).not.toBeNull();
+  });
+
+  it("shows no history when it is off, or when there is none to get", async () => {
+    const off = makeHass();
+    await mount(off);
+    expect(off.callWS).not.toHaveBeenCalled();
+
+    const failing = makeHass();
+    failing.callWS = vi.fn(async () => {
+      throw new Error("unknown command");
+    }) as HomeAssistant["callWS"];
+    const card = await mount(failing, { show_history: true });
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    expect($(card, ".history")).toBeNull();
+    expect($(card, ".room")).not.toBeNull();
+  });
+
   it("describes its editor as a form, and keeps named rooms in YAML", () => {
     const form = DanfossIconCard.getConfigForm();
     const names = form.schema.flatMap((f: any) => (f.schema ?? [f]).map((g: any) => g.name));
@@ -395,6 +625,7 @@ describe("danfoss-icon-card", () => {
       "show_presets",
       "show_floor",
       "show_outputs",
+      "show_history",
       "low_battery",
     ]);
     for (const name of names) {

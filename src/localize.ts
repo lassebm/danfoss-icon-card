@@ -23,6 +23,8 @@ const en = {
   no_device: "Pick the Danfoss Icon device in the card editor.",
   no_rooms: "No rooms found on this device.",
   unavailable: "Unavailable",
+  heating_share: "Heating {share} of the last 24 hours",
+  cooling_share: "Cooling {share} of the last 24 hours",
   "editor.device": "Danfoss Icon device",
   "editor.title": "Title (leave empty for the device name)",
   "editor.entities": "Rooms (optional: replaces auto-discovery, sets the order)",
@@ -30,6 +32,7 @@ const en = {
   "editor.show_presets": "Preset buttons per room",
   "editor.show_floor": "Floor temperature",
   "editor.show_outputs": "Outputs",
+  "editor.show_history": "Last 24 hours of heating",
   "editor.low_battery": "Low-battery threshold",
   "editor.yaml_entities": "Rooms with custom names can only be edited as YAML.",
 };
@@ -59,6 +62,8 @@ const da: Partial<Record<Key, string>> = {
   no_device: "Vælg Danfoss Icon-enheden i korteditoren.",
   no_rooms: "Ingen rum fundet på denne enhed.",
   unavailable: "Utilgængelig",
+  heating_share: "Varme {share} af de seneste 24 timer",
+  cooling_share: "Køling {share} af de seneste 24 timer",
   "editor.device": "Danfoss Icon-enhed",
   "editor.title": "Titel (tom = enhedens navn)",
   "editor.entities": "Rum (valgfrit: erstatter automatisk søgning, bestemmer rækkefølgen)",
@@ -66,6 +71,7 @@ const da: Partial<Record<Key, string>> = {
   "editor.show_presets": "Forvalgsknapper pr. rum",
   "editor.show_floor": "Gulvtemperatur",
   "editor.show_outputs": "Udgange",
+  "editor.show_history": "Seneste 24 timers opvarmning",
   "editor.low_battery": "Grænse for lavt batteri",
   "editor.yaml_entities": "Rum med egne navne kan kun redigeres som YAML.",
 };

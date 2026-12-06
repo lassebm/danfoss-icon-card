@@ -26,6 +26,14 @@ controller itself.
     <td valign="top"><img src="images/card-multi.png" alt="One row of outputs per controller"></td>
     <td valign="top"><img src="images/card-compact.png" alt="The compact layout in a dark theme, with two controllers"></td>
   </tr>
+  <tr>
+    <th>The last 24 hours</th>
+    <th>A room's bar opened into its graph</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="images/card-history.png" alt="A bar under each room, marking when it heated over the last 24 hours"></td>
+    <td valign="top"><img src="images/card-graph.png" alt="Two rooms opened: the temperature and setpoint drawn over the heating periods"></td>
+  </tr>
 </table>
 
 ## Features
@@ -41,6 +49,8 @@ controller itself.
 - **Outputs** (optional) — the controller's actuator outputs by number, each lit while its room
   is calling for heat; tap one to open its room. One row per controller on a system with
   secondary controllers
+- **The last 24 hours** (optional) — a bar under each room marking when it called for heat or
+  cooling; press it for the room's temperature and setpoint drawn over those periods
 - **No entity lists** — pick the device and the card finds the rooms
 - **Visual editor**, and the card's own text in English or Danish, following your Home Assistant
   theme
@@ -108,6 +118,7 @@ device: 0123456789abcdef0123456789abcdef
 | `show_presets`        | `true`      | Preset and on/off buttons per room. `false` gives a compact one-line row. |
 | `show_floor`          | `true`      | Floor (or air) temperature in the room's second line.                     |
 | `show_outputs`        | `false`     | The controller's outputs at the bottom of the card.                       |
+| `show_history`        | `false`     | Each room's heating and cooling over the last 24 hours, from the recorder. Press a room's bar for its temperature graph. |
 | `low_battery`         | `20`        | Battery percentage at or below which a room gets a low-battery badge.     |
 
 ### Choosing rooms, order and names
@@ -172,6 +183,7 @@ renames: there the card matches on the end of the id (`..._battery`) within the 
 | A room lacks its battery, fault or floor reading | That entity is off in the ESPHome config, disabled, or has a renamed id. See [How rooms are found](#how-rooms-are-found). The floor reading also needs `floor: true` on the room in the ESPHome config. |
 | Every room says "Unavailable" | Home Assistant has lost the ESPHome node itself (power, Wi-Fi). |
 | No outputs | `show_outputs` is off, no outputs are assigned, or the Outputs (or, with secondary controllers, Controller) entity of any one room is missing or unavailable. |
+| No bar under a room with `show_history` on | The recorder does not record the room's climate entity (or the history integration is off), or the room is unavailable. The bar starts where the recorded history starts. |
 | No All Rooms Mode buttons | `show_all_rooms_mode` is off, or `all_rooms_mode: false` is set in the ESPHome config. Without that entity the card editor cannot find the device by itself either; pick it by hand. |
 | Everything is greyed out under a red banner | The node has lost its link to the controller. The values shown are the last ones received, and the controls are switched off until the link is back. |
 | The − / + buttons are greyed out | The room's setpoint is not known yet, which is normal for a moment after the node restarts. |

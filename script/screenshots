@@ -13,6 +13,8 @@ card          546  only=default
 card-multi    806  only=default&multi
 card-faults   590  only=default&faults
 card-compact  578  only=compact&dark&multi
+card-history  654  only=default&history
+card-graph    760  only=default&history=open
 "
 
 CHROME="${CHROME:-}"

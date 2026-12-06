@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite --open /demo/index.html",
     "build": "vite build",
+    "build:dev": "vite build --mode dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

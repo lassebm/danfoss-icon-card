@@ -186,6 +186,7 @@ npm run dev        # demo page with a simulated system; try ?faults, ?multi, ?of
 npm test           # unit tests
 npm run typecheck
 npm run build      # dist/danfoss-icon-card.js
+npm run build:dev  # dist/danfoss-icon-card-dev.js, to run next to an installed release
 ```
 
 `demo/` stands in for Home Assistant, with stub elements and mock state, so the card can be worked
@@ -193,6 +194,11 @@ on without one. `script/screenshots` retakes the images in this README from it. 
 real Home Assistant, copy `dist/danfoss-icon-card.js` to `config/www/` and add it as a resource as
 in the manual install; add `?v=2` (and so on) to the resource URL after each rebuild to get past
 the browser cache.
+
+With the released card already installed, a second copy under the same name would not load: use
+`npm run build:dev` instead. It builds `dist/danfoss-icon-card-dev.js`, the same card under the type
+`custom:danfoss-icon-card-dev` ("Danfoss Icon Card (dev)" in the card picker), which can be added
+to a dashboard beside the released one.
 
 Pushing a version tag (`v1.2.3`) builds the card and publishes a GitHub release with the file
 attached, which is where the Marketplace downloads it from. Notes for contributors and coding agents

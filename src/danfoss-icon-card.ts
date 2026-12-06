@@ -11,7 +11,9 @@ import { buildStrip, parseOutputs } from "./outputs";
 import { cardStyles } from "./styles";
 import type { CardConfig, HassEntity, HomeAssistant, Room, System } from "./types";
 
-const CARD_TYPE = "danfoss-icon-card";
+// Set by the build: `npm run build:dev` names the card apart from an installed release.
+declare const __DEV_BUILD__: boolean;
+const CARD_TYPE = __DEV_BUILD__ ? "danfoss-icon-card-dev" : "danfoss-icon-card";
 
 const DEFAULTS = {
   show_all_rooms_mode: true,
@@ -640,7 +642,7 @@ win.customCards ??= [];
 if (!win.customCards.some((card) => card.type === CARD_TYPE)) {
   win.customCards.push({
     type: CARD_TYPE,
-    name: "Danfoss Icon Card",
+    name: __DEV_BUILD__ ? "Danfoss Icon Card (dev)" : "Danfoss Icon Card",
     description: "All rooms of a Danfoss Icon floor-heating system in one card",
     preview: true,
     documentationURL: "https://github.com/lassebm/danfoss-icon-card",

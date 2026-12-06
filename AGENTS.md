@@ -36,6 +36,9 @@ to the controller, only to Home Assistant.
   - `npm run typecheck` — `tsc --noEmit`.
   - `npm test` — the vitest suite. No Home Assistant needed.
   - `npm run build` — one self-contained ES module, `dist/danfoss-icon-card.js`, with Lit bundled in.
+  - `npm run build:dev` — the same card as `dist/danfoss-icon-card-dev.js`, with the element and
+    card type `danfoss-icon-card-dev`, to load in a Home Assistant that already has the release
+    installed. Never release this file.
   - `npm run dev` — the demo page with hot reload. Query parameters pick the scene: `?faults`,
     `?multi` (a secondary controller), `?offline`, `?dark`, `?lang=da`, `?w=300` (card width) and
     `?only=default` / `?only=compact` (one layout). `?shot` hides the help line, for screenshots.

@@ -733,13 +733,15 @@ export class DanfossIconCard extends LitElement {
           : "mdi:heating-coil";
 
     // Secondary line: any fault first, then the temperature the big number is not showing.
-    const details: (string | TemplateResult)[] = [];
+    const details: TemplateResult[] = [];
+    const reading = (key: LocalizeKey, value: string) =>
+      html`<span class="reading">${this._t(key)} ${value}</span>`;
     if (config.show_floor) {
       const regulatesOnFloor = states[room.floorMode ?? ""]?.state === "Floor";
       const air = this._temp(states[room.roomTemperature ?? ""]?.state);
       const floor = this._temp(states[room.floor ?? ""]?.state);
-      if (regulatesOnFloor && air) details.push(`${this._t("air")} ${air}`);
-      else if (!regulatesOnFloor && floor) details.push(`${this._t("floor")} ${floor}`);
+      if (regulatesOnFloor && air) details.push(reading("air", air));
+      else if (!regulatesOnFloor && floor) details.push(reading("floor", floor));
     }
     const problem = states[room.problem ?? ""]?.state === "on";
     if (problem) {
@@ -835,7 +837,7 @@ export class DanfossIconCard extends LitElement {
               : nothing}
           </span>
           ${details.length
-            ? html`<span class="secondary">
+            ? html`<span class="secondary ${problem ? "has-fault" : ""}">
                 ${details.map((d, i) => html`${i ? " · " : ""}${d}`)}
               </span>`
             : nothing}

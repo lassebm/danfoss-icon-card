@@ -81,6 +81,8 @@ describe("danfoss-icon-card", () => {
     expect($(card, ".room")!.classList.contains("heating")).toBe(true);
     expect(text(card, ".badge.battery")).toBe("15%");
     expect(text(card, ".fault")).toBe("Thermostat missing");
+    // Only a line with a fault may wrap.
+    expect(card.shadowRoot!.querySelectorAll(".secondary.has-fault")).toHaveLength(1);
     expect($(card, ".chips .chip.home")!.classList.contains("active")).toBe(true);
     expect($(card, ".alert")).toBeNull();
   });

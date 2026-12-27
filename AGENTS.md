@@ -107,6 +107,10 @@ controller's.
 - These names and values are defined in the component repo (`esphome/components/danfoss_icon/`,
   mainly `__init__.py`). A change there needs the matching change here, and the reverse. Keep the
   file header of `discovery.ts` and the `ROOM_ROLES` table in step with it.
+- Apart from `OK`, fault text is only displayed, never parsed: its wording is not part of the
+  contract.
+- The rooms' `Heating Demand` sensor is deliberately not used: next to the heating indication it
+  would be one more number to explain, and Home Assistant's own graphs show its trend.
 - A room's sub-device is a child of the node (`parent_device_id`); a secondary controller's is
   reached via the node (`via_device_id`). `parentOf()` accepts either. Other integrations hang
   devices off the node with `via_device_id` too (Bluetooth proxy), which is why discovery only

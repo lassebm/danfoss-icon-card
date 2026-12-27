@@ -261,6 +261,14 @@ export const cardStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A fault is shown in full, on more lines if need be: the row's dialog does not have the text.
+     The temperature after it stays in one piece. */
+  .secondary.has-fault {
+    white-space: normal;
+  }
+  .reading {
+    white-space: nowrap;
+  }
   .fault {
     color: var(--di-error);
   }

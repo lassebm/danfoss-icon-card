@@ -41,6 +41,7 @@ const subDevices = registries(
       "climate.kitchen",
       "sensor.kitchen_room_temperature",
       "sensor.kitchen_setpoint",
+      "sensor.kitchen_heating_demand",
       "sensor.kitchen_battery",
       "sensor.kitchen_outputs",
       "sensor.kitchen_fault",
@@ -67,10 +68,12 @@ const flat = registries([{ id: "node", name: "Danfoss Icon" }], {
     ...NODE_ENTITIES,
     "climate.danfoss_icon_bath",
     "sensor.danfoss_icon_bath_battery",
+    "sensor.danfoss_icon_bath_heating_demand",
     "binary_sensor.danfoss_icon_bath_problem",
     "sensor.danfoss_icon_bath_fault",
     "climate.danfoss_icon_bath_2",
     "sensor.danfoss_icon_bath_2_battery",
+    "sensor.danfoss_icon_bath_2_heating_demand",
     "sensor.danfoss_icon_bath_2_floor",
     // A secondary controller's alarm, name-prefixed on the node.
     "binary_sensor.danfoss_icon_upstairs_problem",
@@ -163,6 +166,7 @@ describe("discover with rooms as sub-devices", () => {
     expect(new Set(systemEntityIds(system))).toEqual(used);
     expect(used).toContain("sensor.bathroom_floor");
     expect(used).not.toContain("sensor.kitchen_setpoint");
+    expect(used).not.toContain("sensor.kitchen_heating_demand");
   });
 
   it("keeps a room's Problem a room's when its climate entity is gone or renamed", () => {

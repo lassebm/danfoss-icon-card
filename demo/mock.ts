@@ -83,6 +83,7 @@ function room(
   add(id, `sensor.${id}_room_temperature`, String(current));
   add(id, `sensor.${id}_battery`, String(extra.battery ?? 80));
   add(id, `sensor.${id}_outputs`, outputs);
+  add(id, `sensor.${id}_heating_demand`, extra.action ? "60" : "0");
   add(id, `sensor.${id}_fault`, extra.fault ?? "OK");
   add(id, `binary_sensor.${id}_problem`, extra.fault ? "on" : "off");
 }
@@ -95,7 +96,7 @@ room("bedroom", 18.9, 18, "#4", { preset: "sleep", battery: faults ? 12 : 64 });
 room("entrance", 17.2, 20, "#5", { off: true });
 room("bathroom", 24.6, 25, "#7, #8", {
   action: "heating",
-  fault: faults ? "Floor sensor disconnected" : undefined,
+  fault: faults ? "No actuator detected on #7, #8" : undefined,
 });
 add("bathroom", "sensor.bathroom_floor", "27.3");
 add("bathroom", "sensor.bathroom_floor_sensor_mode", "Dual");
@@ -114,7 +115,7 @@ add("node", "select.danfoss_icon_all_rooms_mode", "Mixed", {
 });
 add("node", "binary_sensor.danfoss_icon_connection", "on");
 add("node", "binary_sensor.danfoss_icon_problem", faults ? "on" : "off");
-add("node", "sensor.danfoss_icon_fault", faults ? "Radio module missing" : "OK");
+add("node", "sensor.danfoss_icon_fault", faults ? "Output error" : "OK");
 
 // The page shows the default and the compact layout; ?only=default or ?only=compact shows one.
 // ?history shows each room's last 24 hours; ?history=open with these rooms' graphs opened.

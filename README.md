@@ -43,7 +43,8 @@ controller itself.
 - **Presets** — Home / Away / Sleep and on/off per room, plus the controller's **All Rooms Mode** in
   the header
 - **Problems only when there are any** — low battery, room faults (thermostat missing, floor sensor
-  short or disconnected), controller faults, and a lost link to the controller
+  short or disconnected, a failing actuator output), controller faults, and a lost link to the
+  controller
 - **Floor-heating aware** — shows the floor temperature next to the air temperature, or the air
   temperature when the room regulates on its floor sensor
 - **Outputs** (optional) — the controller's actuator outputs by number, each lit while its room
@@ -181,6 +182,7 @@ renames: there the card matches on the end of the id (`..._battery`) within the 
 | "Pick the Danfoss Icon device in the card editor" | No `device` is set, and no `entities`. |
 | "No rooms found on this device" | The chosen device is not the ESPHome node running the component, or its climate entities are disabled or hidden. |
 | A room lacks its battery, fault or floor reading | That entity is off in the ESPHome config, disabled, or has a renamed id. See [How rooms are found](#how-rooms-are-found). The floor reading also needs `floor: true` on the room in the ESPHome config. |
+| An output error stays after the cause is fixed | The controller does not clear these errors by itself: power-cycle it. |
 | Every room says "Unavailable" | Home Assistant has lost the ESPHome node itself (power, Wi-Fi). |
 | No outputs | `show_outputs` is off, no outputs are assigned, or the Outputs (or, with secondary controllers, Controller) entity of any one room is missing or unavailable. |
 | No bar under a room with `show_history` on | The recorder does not record the room's climate entity (or the history integration is off), or the room is unavailable. The bar starts where the recorded history starts. |
